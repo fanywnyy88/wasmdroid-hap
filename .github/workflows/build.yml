@@ -10,7 +10,7 @@ on:
       tag:
         description: "Release tag"
         required: false
-        default: "v1.0.1"
+        default: "v1.0.2"
 
 permissions:
   contents: write
@@ -100,7 +100,7 @@ jobs:
           find entry/build -name '*.hap' -type f -print -exec cp -v {} out/ \;
           HAP=$(find out -maxdepth 1 -name '*.hap' | head -1)
           test -n "$HAP"
-          cp "$HAP" out/wasmdroid-local-1.0.1-unsigned.hap
+          cp "$HAP" out/wasmdroid-1.0.2-unsigned.hap
           rm -f "$HAP"
           ls -lh out
           sha256sum out/*.hap | tee out/SHA256SUMS.txt
@@ -109,8 +109,8 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || 'v1.0.1' }}
-          name: wasmdroid 本地版 ${{ github.event.inputs.tag || 'v1.0.1' }}
+          tag_name: ${{ github.event.inputs.tag || 'v1.0.2' }}
+          name: wasmdroid ${{ github.event.inputs.tag || 'v1.0.2' }}
           files: |
             out/*.hap
             out/SHA256SUMS.txt
@@ -118,5 +118,6 @@ jobs:
           body: |
             未签名 HAP（`entry-default-unsigned.hap` 改名）。安装前用自己的调试证书签名。
             - 默认内置：Android 17 / LineageOS 24 系统镜像 + 1080p 4CPU / 8CPU 手机快照 + 页面全部资源
+            - 启动时强制 ArkWeb 常青内核（ARKWEB_EVERGREEN），避免旧内核缺少 JSPI
             - 首次进入无需联网下载；「在线版」按钮保留 wasmdroid.dev 完整功能（含 Android 15/16/17 与网络中继）
             - 已带 network_config.json（ArkWeb 允许 127.0.0.1 明文），本地页面不会被 ERR_CLEARTEXT_NOT_PERMITTED 拦截
