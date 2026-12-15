@@ -1,6 +1,7 @@
 import common from '@ohos.app.ability.common';
 import webview from '@ohos.web.webview';
 import picker from '@ohos.file.picker';
+import deviceInfo from '@ohos.deviceInfo';
 import hilog from '@ohos.hilog';
 import { LocalServer } from '../common/LocalServer';
 
@@ -85,16 +86,31 @@ struct Index {
     }
   }
 
-  /** 页面加载后自检。JSPI 需要 ArkWeb 内核 Chromium 137+（HarmonyOS 7.0+）。 */
+  /** 出错时显示：设备 API 版本 + 当前 ArkWeb 内核枚举，便于在真机定位问题。 */
+  private engineTag(): string {
+    let api: string = '?';
+    let eng: string = '?';
+    try {
+      api = String(deviceInfo.sdkApiVersion);
+    } catch (err) {
+    }
+    try {
+      eng = String(webview.WebviewController.getActiveWebEngineVersion());
+    } catch (err) {
+    }
+    return 'API ' + api + ' / Web内核 ' + eng;
+  }
+
+  /** 页面加载后自检。JSPI 需要常青 ArkWeb 内核 Chromium 137+（M144）。 */
   private checkCompat(): void {
     const script: string = "JSON.stringify({jspi:typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function',webgl2:!!document.createElement('canvas').getContext('webgl2'),isolated:typeof SharedArrayBuffer!=='undefined'&&window.crossOriginIsolated===true})";
     this.controller.runJavaScript(script).then((result: string) => {
       if (result.indexOf('"jspi":true') < 0) {
-        this.compat = '当前 ArkWeb 内核缺少 JSPI：需要 HarmonyOS 7.0+（Chromium 137+ 内核）';
+        this.compat = '当前 ArkWeb 内核缺少 JSPI（' + this.engineTag() + '）。需要常青内核 M144 / Chromium 137+；请更新系统或 Web 内核后重开应用';
       } else if (result.indexOf('"webgl2":true') < 0) {
-        this.compat = '当前 WebView 没有 WebGL2，请检查系统图形加速';
+        this.compat = '当前 WebView 没有 WebGL2（' + this.engineTag() + '），请检查系统图形加速';
       } else if (result.indexOf('"isolated":true') < 0) {
-        this.compat = '本地页没有跨源隔离（crossOriginIsolated），请点「刷新」重试';
+        this.compat = '本地页没有跨源隔离（crossOriginIsolated，' + this.engineTag() + '），请点「刷新」重试';
       } else {
         this.compat = '';
       }
@@ -120,7 +136,7 @@ struct Index {
         .layoutWeight(1)
 
         Row({ space: 6 }) {
-          Button(this.mode === 0 ? '在线版' : '本地版')
+          Button(this.mode === 0 ? '在线' : '离线')
             .fontSize(12)
             .height(30)
             .padding({ left: 12, right: 12 })
@@ -205,6 +221,16 @@ struct Index {
             return true;
           })
           .onPageEnd(() => {
+            // about:blank 检查会误报 JSPI 缺失；只检查真正加载完成的页面。
+            let current: string = '';
+            try {
+              current = this.controller.getUrl();
+            } catch (err) {
+              return;
+            }
+            if (current.length === 0 || current === 'about:blank') {
+              return;
+            }
             this.checkCompat();
           })
 
