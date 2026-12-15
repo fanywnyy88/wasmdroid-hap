@@ -1,17 +1,18 @@
 import common from '@ohos.app.ability.common';
 import webview from '@ohos.web.webview';
 import picker from '@ohos.file.picker';
+import fileIo from '@ohos.file.fs';
 import deviceInfo from '@ohos.deviceInfo';
+import promptAction from '@ohos.promptAction';
 import hilog from '@ohos.hilog';
 import { LocalServer } from '../common/LocalServer';
 
 const LOCAL_URL: string = 'http://127.0.0.1:8497/';
-const ONLINE_URL: string = 'https://wasmdroid.dev/';
 const TAG: string = 'wdApp';
 const DOMAIN: number = 0x0000;
 
-// ArkWeb 在鸿蒙手机上默认 UA 不含 Android，wasmdroid 会把“触屏 + 非 Android UA”误判成 iPhone。
-// issue #3：给一个正常的 Android Chrome UA，既过平台检查，也不会触发 in-app browser 拦截。
+// ArkWeb 默认 UA 不含 Android，wasmdroid 会把“触屏 + 非 Android UA”误判成 iPhone。
+// issue #3：给正常的 Android Chrome UA，既过平台检查，也不会触发 in-app browser 拦截。
 const WASM_UA: string = 'Mozilla/5.0 (Linux; Android 17; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36';
 
 @Entry
@@ -20,15 +21,16 @@ struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
   private server: LocalServer = new LocalServer();
   private initialUrl: string = 'about:blank';
+  private downloadDelegate: webview.WebDownloadDelegate = new webview.WebDownloadDelegate();
 
-  @State mode: number = 0;          // 0 = 本地离线，1 = 在线完整版
   @State ready: boolean = false;    // 内嵌文件服务器是否已监听
   @State booting: boolean = true;   // 是否显示启动遮罩
   @State bootText: string = '正在启动本地引擎…';
   @State bootError: boolean = false;
-  @State compat: string = '';       // JSPI / WebGL2 / 跨源隔离自检结果
+  @State compat: string = '';       // JSPI / WebGL2 / 跨源隔离 / 页面加载错误
 
   aboutToAppear(): void {
+    this.setupDownloads();
     this.startLocal();
   }
 
@@ -37,16 +39,76 @@ struct Index {
     });
   }
 
+  /** 把页面触发的下载（Get files / 导出手机）落到沙箱，随后弹系统保存框让用户选择目标位置。 */
+  private setupDownloads(): void {
+    this.downloadDelegate.onBeforeDownload((item: webview.WebDownloadItem) => {
+      try {
+        const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+        const dir: string = ctx.cacheDir + '/wd-downloads';
+        try {
+          if (!fileIo.accessSync(dir)) {
+            fileIo.mkdirSync(dir);
+          }
+        } catch (e) {
+          try {
+            fileIo.mkdirSync(dir, true);
+          } catch (e2) {
+          }
+        }
+        const name: string = this.safeName(item.getSuggestedFileName());
+        item.start(dir + '/' + name);
+      } catch (err) {
+        hilog.error(DOMAIN, TAG, 'onBeforeDownload failed: %{public}s', JSON.stringify(err));
+      }
+    });
+    this.downloadDelegate.onDownloadFinish((item: webview.WebDownloadItem) => {
+      this.finishDownload(item);
+    });
+    this.downloadDelegate.onDownloadFailed(() => {
+      promptAction.showToast({ message: '文件导出失败' });
+    });
+  }
+
+  private safeName(name: string): string {
+    let out: string = name.replace(/[\\/:*?"<>|]/g, '_').trim();
+    if (out.length === 0) {
+      out = 'wasmdroid-file.bin';
+    }
+    if (out.length > 120) {
+      out = out.substring(out.length - 120);
+    }
+    return out;
+  }
+
+  private async finishDownload(item: webview.WebDownloadItem): Promise<void> {
+    try {
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const name: string = this.safeName(item.getSuggestedFileName());
+      const src: string = ctx.cacheDir + '/wd-downloads/' + name;
+      const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      options.newFileNames = [name];
+      const documentViewPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
+      const uris: string[] = await documentViewPicker.save(options);
+      if (uris.length === 0) {
+        return;
+      }
+      const dest = fileIo.openSync(uris[0], fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+      fileIo.copyFileSync(src, dest.fd);
+      fileIo.closeSync(dest.fd);
+      promptAction.showToast({ message: '已导出：' + name });
+    } catch (err) {
+      promptAction.showToast({ message: '导出已取消或保存失败' });
+    }
+  }
+
   private async startLocal(): Promise<void> {
     const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     try {
       await this.server.start(ctx);
       this.ready = true;
-      if (this.mode === 0) {
-        this.bootText = '资源就绪，正在打开 Android 17…';
-        this.booting = false;
-        this.load(LOCAL_URL);
-      }
+      this.bootText = '资源就绪，正在打开 Android 17…';
+      this.booting = false;
+      this.load(LOCAL_URL);
     } catch (err) {
       this.ready = false;
       this.bootError = true;
@@ -63,21 +125,6 @@ struct Index {
     }
   }
 
-  private setMode(next: number): void {
-    if (next === 0 && !this.ready) {
-      this.booting = true;
-      this.bootText = this.bootError ? '本地引擎启动失败' : '本地引擎还在启动…';
-      return;
-    }
-    if (this.mode === next) {
-      return;
-    }
-    this.mode = next;
-    this.compat = '';
-    this.booting = false;
-    this.load(next === 0 ? LOCAL_URL : ONLINE_URL);
-  }
-
   private reload(): void {
     try {
       this.controller.refresh();
@@ -86,7 +133,22 @@ struct Index {
     }
   }
 
-  /** 出错时显示：设备 API 版本 + 当前 ArkWeb 内核枚举，便于在真机定位问题。 */
+  /** 打开 wasmdroid 自带的 Files 面板（Add files / Get files）。 */
+  private openFiles(): void {
+    const script: string = "(()=>{const b=document.getElementById('row-files');if(!b)return 'none';if(b.disabled)return 'off';b.click();return 'ok';})()";
+    this.controller.runJavaScript(script).then((result: string) => {
+      if (result.indexOf('ok') < 0) {
+        if (result.indexOf('off') >= 0) {
+          promptAction.showToast({ message: '先在页面里启动 Android，再用「文件」传送' });
+        } else {
+          promptAction.showToast({ message: '页面还没准备好，请稍后再点「文件」' });
+        }
+      }
+    }).catch(() => {
+    });
+  }
+
+  /** 出错时显示设备 API 版本 + 当前 ArkWeb 内核枚举，便于真机定位。 */
   private engineTag(): string {
     let api: string = '?';
     let eng: string = '?';
@@ -101,15 +163,18 @@ struct Index {
     return 'API ' + api + ' / Web内核 ' + eng;
   }
 
-  /** 页面加载后自检。JSPI 需要常青 ArkWeb 内核 Chromium 137+（M144）。 */
+  /**
+   * 页面加载后自检。注意不要比较 JSON 里的引号：ArkWeb 的 runJavaScript 可能把结果再 JSON 编码一层，
+   * 旧写法会把 M144 上存在 JSPI 也误报成缺失。这里改为返回无引号的 J/W/I 标记。
+   */
   private checkCompat(): void {
-    const script: string = "JSON.stringify({jspi:typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function',webgl2:!!document.createElement('canvas').getContext('webgl2'),isolated:typeof SharedArrayBuffer!=='undefined'&&window.crossOriginIsolated===true})";
+    const script: string = "(typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'?'J':'j') + (document.createElement('canvas').getContext('webgl2')?'W':'w') + (typeof SharedArrayBuffer!=='undefined'&&window.crossOriginIsolated===true?'I':'i')";
     this.controller.runJavaScript(script).then((result: string) => {
-      if (result.indexOf('"jspi":true') < 0) {
-        this.compat = '当前 ArkWeb 内核缺少 JSPI（' + this.engineTag() + '）。需要常青内核 M144 / Chromium 137+；请更新系统或 Web 内核后重开应用';
-      } else if (result.indexOf('"webgl2":true') < 0) {
+      if (result.indexOf('J') < 0) {
+        this.compat = '当前 ArkWeb 缺少 JSPI（' + this.engineTag() + '），请更新系统 Web 内核后重开应用';
+      } else if (result.indexOf('W') < 0) {
         this.compat = '当前 WebView 没有 WebGL2（' + this.engineTag() + '），请检查系统图形加速';
-      } else if (result.indexOf('"isolated":true') < 0) {
+      } else if (result.indexOf('I') < 0) {
         this.compat = '本地页没有跨源隔离（crossOriginIsolated，' + this.engineTag() + '），请点「刷新」重试';
       } else {
         this.compat = '';
@@ -120,14 +185,13 @@ struct Index {
 
   build() {
     Column() {
-      // 原生顶栏：与页面自带 UI 互补，切换本地/在线、刷新。
       Row() {
         Column() {
           Text('wasmdroid')
             .fontSize(16)
             .fontWeight(FontWeight.Bold)
             .fontColor('#F8FAFC')
-          Text(this.mode === 0 ? '离线本地 · Android 17 · 1080p' : '在线完整版 · Android 15/16/17')
+          Text('Android 17 · 离线 · 1080p')
             .fontSize(10)
             .fontColor('#94A3B8')
             .margin({ top: 1 })
@@ -136,14 +200,14 @@ struct Index {
         .layoutWeight(1)
 
         Row({ space: 6 }) {
-          Button(this.mode === 0 ? '在线' : '离线')
+          Button('文件')
             .fontSize(12)
             .height(30)
             .padding({ left: 12, right: 12 })
             .fontColor('#FFFFFF')
             .backgroundColor('#1E293B')
             .onClick(() => {
-              this.setMode(this.mode === 0 ? 1 : 0);
+              this.openFiles();
             })
           Button('刷新')
             .fontSize(12)
@@ -186,19 +250,16 @@ struct Index {
           .onControllerAttached(() => {
             try {
               this.controller.setCustomUserAgent(WASM_UA);
+              this.controller.setDownloadDelegate(this.downloadDelegate);
             } catch (err) {
-              hilog.warn(DOMAIN, TAG, 'setCustomUserAgent failed');
+              hilog.warn(DOMAIN, TAG, 'web setup failed');
             }
-            // aboutToAppear 里的 loadUrl 可能早于 Web 组件绑定 controller，此时会静默失败。
-            // 绑定完成后补一次加载：本地服务器就绪则加载本地页，否则加载已选择的在线页。
-            if (this.ready && this.mode === 0) {
+            if (this.ready) {
               this.load(LOCAL_URL);
-            } else if (this.mode === 1) {
-              this.load(ONLINE_URL);
             }
           })
           .onShowFileSelector((event) => {
-            // APK / XAPK / APKS / APKM 选择：把系统文件选择器的 URI 直接交给 <input type=file>。
+            // APK / XAPK / APKS / APKM 或普通文件：把系统文件选择器的 URI 直接交给 <input type=file>。
             try {
               const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
               options.maxSelectNumber = 20;
@@ -221,7 +282,6 @@ struct Index {
             return true;
           })
           .onPageEnd(() => {
-            // about:blank 检查会误报 JSPI 缺失；只检查真正加载完成的页面。
             let current: string = '';
             try {
               current = this.controller.getUrl();
@@ -232,6 +292,26 @@ struct Index {
               return;
             }
             this.checkCompat();
+          })
+          .onErrorReceive((event) => {
+            if (event) {
+              try {
+                if (event.request.isMainFrame()) {
+                  this.compat = '页面加载失败：' + event.error.getErrorInfo() + '（' + event.error.getErrorCode() + '）';
+                }
+              } catch (err) {
+              }
+            }
+          })
+          .onHttpErrorReceive((event) => {
+            if (event) {
+              try {
+                if (event.request.isMainFrame()) {
+                  this.compat = '页面返回 HTTP ' + event.response.getResponseCode() + '：' + event.request.getRequestUrl();
+                }
+              } catch (err) {
+              }
+            }
           })
 
         if (this.booting) {
@@ -246,7 +326,7 @@ struct Index {
               .fontSize(15)
               .fontColor('#E2E8F0')
               .margin({ top: 14 })
-            Text(this.bootError ? '可点右上角「在线版」；或把系统升级到 HarmonyOS 7.0 后重开' : '全部资源已内置在安装包里，无需再次下载')
+            Text(this.bootError ? '资源内置在安装包内；请重开应用重试' : '全部资源已内置在安装包里，无需再次下载')
               .fontSize(12)
               .fontColor('#94A3B8')
               .margin({ top: 8 })
