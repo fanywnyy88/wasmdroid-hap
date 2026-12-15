@@ -10,7 +10,7 @@ on:
       tag:
         description: "Release tag"
         required: false
-        default: "v1.0.2"
+        default: "v1.0.3"
 
 permissions:
   contents: write
@@ -77,6 +77,18 @@ jobs:
           unzip -q staging/wasmdroid-page.zip -d entry/src/main/resources/rawfile/web
           # 本包只内置 1080p + 4/8 CPU；删掉 1440p 清单，页面会隐藏 1440 选项。
           rm -rf entry/src/main/resources/rawfile/web/lineage/v6/1440
+          # GPU 兼容补丁：wasmdroid 会严格比较 ArkWeb 的 WebGL2 capsets 与快照 GPU 的 capsets，
+          # 鸿蒙 ArkWeb / 华为 Maleoon GPU 通不过这项检查（Pixel 10 等新机同样会被拒）。
+          # 把“GPU 覆盖检查”改为放行，让渲染器直接尝试初始化；设备真缺少 WebGL2 能力时页面仍会报错。
+          python3 - <<'PYPATCH'
+          from pathlib import Path
+          p = Path('entry/src/main/resources/rawfile/web/assets/android-DA4Iv_QD.js')
+          s = p.read_text(encoding='utf-8')
+          old = 'function Qe(e){return!e||e.error!==void 0||!e.covers||e.covers[1]&&e.covers[2]}'
+          assert s.count(old) == 1, 'GPU gate pattern not found; upstream page changed'
+          p.write_text(s.replace(old, 'function Qe(e){return!0}', 1), encoding='utf-8')
+          print('patched GPU capset gate')
+          PYPATCH
           cp staging/android.erofs entry/src/main/resources/rawfile/files/android-25b3694716302df8.erofs
           cp staging/home4.gz entry/src/main/resources/rawfile/files/set-1080-4cpus-home.kwsnap.gz
           cp staging/data4.gz entry/src/main/resources/rawfile/files/set-1080-4cpus-data.kwsparse.gz
@@ -100,7 +112,7 @@ jobs:
           find entry/build -name '*.hap' -type f -print -exec cp -v {} out/ \;
           HAP=$(find out -maxdepth 1 -name '*.hap' | head -1)
           test -n "$HAP"
-          cp "$HAP" out/wasmdroid-1.0.2-unsigned.hap
+          cp "$HAP" out/wasmdroid-1.0.3-unsigned.hap
           rm -f "$HAP"
           ls -lh out
           sha256sum out/*.hap | tee out/SHA256SUMS.txt
@@ -109,8 +121,8 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || 'v1.0.2' }}
-          name: wasmdroid ${{ github.event.inputs.tag || 'v1.0.2' }}
+          tag_name: ${{ github.event.inputs.tag || 'v1.0.3' }}
+          name: wasmdroid ${{ github.event.inputs.tag || 'v1.0.3' }}
           files: |
             out/*.hap
             out/SHA256SUMS.txt
@@ -118,6 +130,7 @@ jobs:
           body: |
             未签名 HAP（`entry-default-unsigned.hap` 改名）。安装前用自己的调试证书签名。
             - 默认内置：Android 17 / LineageOS 24 系统镜像 + 1080p 4CPU / 8CPU 手机快照 + 页面全部资源
-            - 启动时强制 ArkWeb 常青内核（ARKWEB_EVERGREEN），避免旧内核缺少 JSPI
-            - 首次进入无需联网下载；「在线版」按钮保留 wasmdroid.dev 完整功能（含 Android 15/16/17 与网络中继）
-            - 已带 network_config.json（ArkWeb 允许 127.0.0.1 明文），本地页面不会被 ERR_CLEARTEXT_NOT_PERMITTED 拦截
+            - 启动时强制 ArkWeb 常青内核（ARKWEB_EVERGREEN）；移除在线模式，只保留本地离线页面
+            - 修复 JSPI 自检误报（runJavaScript 结果二次 JSON 编码导致 M144 上仍显示缺 JSPI）
+            - 顶栏「文件」打开 wasmdroid 的 Add files / Get files；导出使用 ArkWeb 下载委托落盘并弹系统保存框
+            - 加入 GPU capset 检查放行补丁，尝试让 ArkWeb 的 WebGL2 直接启动 Android 17 渲染器
