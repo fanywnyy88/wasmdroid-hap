@@ -16,6 +16,12 @@ interface HttpReq {
   rangeEnd: number;
 }
 
+interface RawEntry {
+  fd: number;
+  offset: number;
+  total: number;
+}
+
 class ClientState {
   conn: socket.TCPSocketConnection;
   buf: Uint8Array = new Uint8Array(0);
@@ -38,6 +44,9 @@ export class LocalServer {
   private ctx: common.UIAbilityContext | null = null;
   private running: boolean = false;
   private clients: Map<number, ClientState> = new Map<number, ClientState>();
+  // 同一个 HAP 的所有 rawfile 共用一个底层 fd（offset/length 区分文件）。
+  // 绝不能在流式响应中途 closeRawFd，否则并发请求会互相把 fd 关掉；这里每路径只取一次，stop 时统一关闭。
+  private descs: Map<string, RawEntry> = new Map<string, RawEntry>();
 
   isRunning(): boolean {
     return this.running;
@@ -76,6 +85,16 @@ export class LocalServer {
       } catch (e) {
       }
     }
+    const ctx: common.UIAbilityContext | null = this.ctx;
+    if (ctx !== null) {
+      for (const path of this.descs.keys()) {
+        try {
+          await ctx.resourceManager.closeRawFd(path);
+        } catch (e) {
+        }
+      }
+    }
+    this.descs.clear();
   }
 
   private onConnect(conn: socket.TCPSocketConnection): void {
@@ -250,16 +269,19 @@ export class LocalServer {
       await this.sendSimple(state, 500, 'Internal Server Error', 'no context');
       return;
     }
-    let opened: boolean = false;
     let headersSent: boolean = false;
     let rawFd: number = -1;
     let rawOffset: number = 0;
     try {
-      const raw = await ctx.resourceManager.getRawFd(rawPath);
-      opened = true;
-      rawFd = raw.fd;
-      rawOffset = raw.offset;
-      const total: number = raw.length;
+      let entry: RawEntry | undefined = this.descs.get(rawPath);
+      if (entry === undefined) {
+        const raw = await ctx.resourceManager.getRawFd(rawPath);
+        entry = { fd: raw.fd, offset: raw.offset, total: raw.length };
+        this.descs.set(rawPath, entry);
+      }
+      rawFd = entry.fd;
+      rawOffset = entry.offset;
+      const total: number = entry.total;
 
       let start: number = 0;
       let end: number = total > 0 ? total - 1 : 0;
@@ -326,13 +348,6 @@ export class LocalServer {
         await this.sendSimple(state, 404, 'Not Found', 'not found');
       } else {
         await this.closeConn(state);
-      }
-    } finally {
-      if (opened) {
-        try {
-          await ctx.resourceManager.closeRawFd(rawPath);
-        } catch (e) {
-        }
       }
     }
   }
