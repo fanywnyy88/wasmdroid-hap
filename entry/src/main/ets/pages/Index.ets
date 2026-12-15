@@ -173,6 +173,13 @@ struct Index {
             } catch (err) {
               hilog.warn(DOMAIN, TAG, 'setCustomUserAgent failed');
             }
+            // aboutToAppear 里的 loadUrl 可能早于 Web 组件绑定 controller，此时会静默失败。
+            // 绑定完成后补一次加载：本地服务器就绪则加载本地页，否则加载已选择的在线页。
+            if (this.ready && this.mode === 0) {
+              this.load(LOCAL_URL);
+            } else if (this.mode === 1) {
+              this.load(ONLINE_URL);
+            }
           })
           .onShowFileSelector((event) => {
             // APK / XAPK / APKS / APKM 选择：把系统文件选择器的 URI 直接交给 <input type=file>。
