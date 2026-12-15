@@ -1,0 +1,20 @@
+{
+  "network-security-config": {
+    "base-config": {
+      "cleartextTrafficPermitted": true
+    },
+    "domain-config": [
+      {
+        "domains": [
+          { "name": "127.0.0.1", "include-subdomains": false },
+          { "name": "localhost", "include-subdomains": false }
+        ],
+        "cleartextTrafficPermitted": true
+      }
+    ],
+    "component-config": {
+      "ArkWeb": true,
+      "Network Kit": true
+    }
+  }
+}
