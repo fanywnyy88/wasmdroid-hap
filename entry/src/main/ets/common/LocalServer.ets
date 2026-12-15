@@ -238,7 +238,7 @@ export class LocalServer {
     if (path === '/licenses.md' || path === '/relay.sh' || path === '/relay.ps1') {
       return 'web' + path;
     }
-    if (path.startsWith('/assets/') || path.startsWith('/lineage/')) {
+    if (path.startsWith('/assets/') || path.startsWith('/_android/') || path.startsWith('/lineage/')) {
       if (path.indexOf('..') >= 0) {
         return '';
       }
