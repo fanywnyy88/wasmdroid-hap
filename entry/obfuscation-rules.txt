@@ -1,0 +1,9 @@
+# 混淆规则（release 构建时生效）
+#
+# 重要：不要打开属性名 / 文件名混淆。
+#   1) 索引与云盘包都是 JSON —— property 混淆会把 `item.folder`、`m['pvLen']` 这类访问改名，
+#      而 JSON 里的键名是字面量字符串，改名后解析出来的对象取不到字段，等于数据损坏；
+#   2) 页面路由是字符串（'pages/GalleryPage'），filename 混淆会把文件名一起改掉，
+#      router.pushUrl 直接找不到页面。
+# 需要减小包体时，用 -enable-toplevel-obfuscation 即可，或改用字节码加固方案。
+-enable-toplevel-obfuscation

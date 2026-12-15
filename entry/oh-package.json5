@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "wasmdroid 本地离线版入口模块",
+  "main": "",
+  "author": "yg",
+  "license": "MIT",
+  "dependencies": {}
+}

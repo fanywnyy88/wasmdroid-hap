@@ -1,0 +1,14 @@
+.hvigor/
+.idea/
+.sdk/
+build/
+entry/build/
+local.properties
+node_modules/
+oh_modules/
+staging/
+*.hap
+*.log
+entry/src/main/resources/rawfile/files/
+entry/src/main/resources/rawfile/web/*
+!entry/src/main/resources/rawfile/web/index.html

@@ -1,0 +1,121 @@
+name: wasmdroid-hap
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle:
+        description: "1 = 把 wasmdroid 资源和 Android 17 镜像打进 HAP；0 = 只验证代码能编译"
+        required: true
+        default: "1"
+      tag:
+        description: "Release tag"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wasmdroid-hap-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift /opt/hostedtoolcache/go || true
+          df -h
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev
+
+      - name: Setup HarmonyOS toolchain
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: '6.1.1.280'
+          cache: true
+
+      - name: Toolchain self check
+        run: |
+          hvigorw -v || true
+          echo "HOS_SDK_HOME=$HOS_SDK_HOME"
+          ls -la
+
+      - name: Bundle wasmdroid resources
+        if: ${{ github.event.inputs.bundle != '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1"
+          mkdir -p staging
+          echo "== download =="
+          curl -fL --retry 6 --retry-delay 4 --retry-all-errors -o staging/wasmdroid-page.zip "$BASE/wasmdroid-page.zip"
+          curl -fL --retry 6 --retry-delay 4 --retry-all-errors -o staging/android.erofs "$BASE/android-25b3694716302df8.erofs"
+          curl -fL --retry 6 --retry-delay 4 --retry-all-errors -o staging/home4.gz "$BASE/set-1080-4cpus-home.kwsnap.gz"
+          curl -fL --retry 6 --retry-delay 4 --retry-all-errors -o staging/data4.gz "$BASE/set-1080-4cpus-data.kwsparse.gz"
+          curl -fL --retry 6 --retry-delay 4 --retry-all-errors -o staging/home8.gz "$BASE/set-1080-8cpus-home.kwsnap.gz"
+          curl -fL --retry 6 --retry-delay 4 --retry-all-errors -o staging/data8.gz "$BASE/set-1080-8cpus-data.kwsparse.gz"
+          echo "== verify upstream sha256 =="
+          printf '%s  %s\n' \
+            '6daa8e78ab22555c44db313e0c12d55e1583e4ff0b9abcc0e6a0c3dc9d743460' 'staging/wasmdroid-page.zip' \
+            '25b3694716302df89192b2b07dece3faf82a100e4ef8aae6566af6a4d2309847' 'staging/android.erofs' \
+            'eb1409b302f4ab9e2d26272f77e966f9b54f9d68add52155355760f7b57efd75' 'staging/home4.gz' \
+            'e69b43ec7cd46cc08014bd95b0d4f56591ec884717bd6e17eaaccc54fcea2578' 'staging/data4.gz' \
+            'dcd74a066264f91d79fea85b61b8146a2863d19ea3e0fbac7cee0bf8e3a325f0' 'staging/home8.gz' \
+            '06183d257cca7df524105eda36b74447dee0c4fe51e6cc1af076fcf001de94d9' 'staging/data8.gz' \
+            | sha256sum -c -
+          echo "== stage rawfile =="
+          rm -rf entry/src/main/resources/rawfile/web
+          mkdir -p entry/src/main/resources/rawfile/web entry/src/main/resources/rawfile/files
+          unzip -q staging/wasmdroid-page.zip -d entry/src/main/resources/rawfile/web
+          # 本包只内置 1080p + 4/8 CPU；删掉 1440p 清单，页面会隐藏 1440 选项。
+          rm -rf entry/src/main/resources/rawfile/web/lineage/v6/1440
+          cp staging/android.erofs entry/src/main/resources/rawfile/files/android-25b3694716302df8.erofs
+          cp staging/home4.gz entry/src/main/resources/rawfile/files/set-1080-4cpus-home.kwsnap.gz
+          cp staging/data4.gz entry/src/main/resources/rawfile/files/set-1080-4cpus-data.kwsparse.gz
+          cp staging/home8.gz entry/src/main/resources/rawfile/files/set-1080-8cpus-home.kwsnap.gz
+          cp staging/data8.gz entry/src/main/resources/rawfile/files/set-1080-8cpus-data.kwsparse.gz
+          du -sh entry/src/main/resources/rawfile
+          ls -lh entry/src/main/resources/rawfile/files
+
+      - name: Build HAP
+        shell: bash
+        run: |
+          set -euo pipefail
+          hvigorw clean --no-daemon || true
+          hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon 2>&1 | tee build.log
+
+      - name: Collect artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find entry/build -name '*.hap' -type f -print -exec cp -v {} out/ \;
+          HAP=$(find out -maxdepth 1 -name '*.hap' | head -1)
+          test -n "$HAP"
+          cp "$HAP" out/wasmdroid-local-1.0.0-unsigned.hap
+          rm -f "$HAP"
+          ls -lh out
+          sha256sum out/*.hap | tee out/SHA256SUMS.txt
+
+      - name: Publish HAP to Release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || 'v1.0.0' }}
+          name: wasmdroid 本地版 ${{ github.event.inputs.tag || 'v1.0.0' }}
+          files: |
+            out/*.hap
+            out/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          body: |
+            未签名 HAP（`entry-default-unsigned.hap` 改名）。安装前用自己的调试证书签名。
+            - 默认内置：Android 17 / LineageOS 24 系统镜像 + 1080p 4CPU / 8CPU 手机快照 + 页面全部资源
+            - 首次进入无需联网下载；「在线版」按钮保留 wasmdroid.dev 完整功能（含 Android 15/16/17 与网络中继）
