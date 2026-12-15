@@ -2,7 +2,7 @@
 
 把 [wasmdroid](https://github.com/Aditya1404Sal/wasmdroid) 的 Android 17（LineageOS 24）WebAssembly 虚拟机装进鸿蒙应用。默认所有大文件都打进 HAP：**首次打开不用联网下载，之后每次启动也不重复下载**；右上角保留「在线版」用于需要 Android 15/16/17、虚拟机内联网的完整功能。
 
-包名：`com.yg.wasmdroid` · 版本：`1.0.0` · 应用名：`wasmdroid 本地版`
+包名：`com.yg.wasmdroid` · 版本：`1.0.1` · 应用名：`wasmdroid 本地版`
 
 ## 已经做了什么
 
@@ -17,6 +17,7 @@
 | 亮屏 | 前台运行时保持屏幕常亮，避免 Android 冷启动/恢复时熄屏 |
 | 自检提示 | 页面加载后检查 JSPI、WebGL2、crossOriginIsolated，内核不满足时在顶部给出原因 |
 | 资源精简 | 只打包 1080p 的 4/8 CPU 快照；移除 1440p 清单，页面自动隐藏 1440p 选项，避免点到缺失资源 |
+| 明文 HTTP 放行 | `network_config.json` 中给 ArkWeb 打开明文开关并仅对 127.0.0.1/localhost 放行。HarmonyOS 7 的 ArkWeb 默认拒绝 http 明文，少了这份配置本地页会直接 ERR_CLEARTEXT_NOT_PERMITTED |
 
 ### 本地模式与在线模式
 
@@ -42,7 +43,7 @@
 产物是未签名 HAP，推荐在自己的电脑上用 DevEco 的 `hap-sign-tool.jar` 签名（p12/cer/p7b 必须与 `com.yg.wasmdroid` 匹配），然后：
 
 ```bash
-hdc install -r wasmdroid-local-1.0.0-signed.hap
+hdc install -r wasmdroid-local-1.0.1-signed.hap
 ```
 
 没有现成 profile 时，在 AGC 新建包名 `com.yg.wasmdroid` 的应用，生成调试证书/profile 并登记设备 UDID。签名命令模板：
@@ -51,7 +52,7 @@ hdc install -r wasmdroid-local-1.0.0-signed.hap
 java -jar hap-sign-tool.jar sign-app -mode localSign -signAlg SHA256withECDSA \
   -keyAlias KEY_ALIAS -keystoreFile APP.p12 -keyPwd KEY_PWD -keystorePwd STORE_PWD \
   -appCertFile APP.cer -profileFile APP.p7b \
-  -inFile wasmdroid-local-1.0.0-unsigned.hap -outFile wasmdroid-local-1.0.0-signed.hap
+  -inFile wasmdroid-local-1.0.1-unsigned.hap -outFile wasmdroid-local-1.0.1-signed.hap
 ```
 
 ## 目录
@@ -75,7 +76,7 @@ GitHub Actions（仓库需开启 Actions，public 仓库不消耗私有分钟数
 
 1. 新建 Release tag（默认 `v1.0.0`）。
 2. Actions → `wasmdroid-hap` → Run workflow。
-3. 输入 `bundle=1`（或 `0` 只检查代码能编译），运行约 10–30 分钟，产物在 Release 的 `wasmdroid-local-1.0.0-unsigned.hap`（大包 1.5GB 级，首次上传耗时较长）。
+3. 输入 `bundle=1`（或 `0` 只检查代码能编译），运行约 10–30 分钟，产物在 Release 的 `wasmdroid-local-1.0.1-unsigned.hap`（大包 1.5GB 级，首次上传耗时较长）。
 
 本机 DevEco/hvigor 环境：
 
