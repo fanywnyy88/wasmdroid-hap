@@ -2,6 +2,7 @@ import common from '@ohos.app.ability.common';
 import webview from '@ohos.web.webview';
 import picker from '@ohos.file.picker';
 import fileIo from '@ohos.file.fs';
+import socket from '@ohos.net.socket';
 import deviceInfo from '@ohos.deviceInfo';
 import promptAction from '@ohos.promptAction';
 import hilog from '@ohos.hilog';
@@ -28,6 +29,14 @@ struct Index {
   @State bootText: string = '正在启动本地引擎…';
   @State bootError: boolean = false;
   @State compat: string = '';       // JSPI / WebGL2 / 跨源隔离 / 页面加载错误
+  @State progress: number = 0;      // 页面加载进度 0-100
+  @State pageLoading: boolean = true;
+  @State pageOk: boolean = false;
+  @State serverOk: boolean = false; // 本地服务自检（真实 TCP 请求 index.html）
+  @State stuck: boolean = false;    // 页面在超时内没加载完
+  @State status: string = '准备本地服务…';
+  private pageTimer: number = -1;
+  private triedLocalhost: boolean = false;
 
   aboutToAppear(): void {
     this.setupDownloads();
@@ -108,12 +117,121 @@ struct Index {
       this.ready = true;
       this.bootText = '资源就绪，正在打开 Android 17…';
       this.booting = false;
+      this.pageLoading = true;
+      this.progress = 1;
+      this.updateStatus();
       this.load(LOCAL_URL);
+      this.selfTest();
+      this.scheduleStuck(9000);
     } catch (err) {
       this.ready = false;
       this.bootError = true;
       this.bootText = '本地引擎启动失败';
       hilog.error(DOMAIN, TAG, 'startLocal failed: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private updateStatus(): void {
+    const svc: string = this.serverOk ? '本地服务正常' : (this.ready ? '本地服务已启动' : '本地服务启动中');
+    let page: string = '等待页面';
+    if (this.stuck) {
+      page = '页面加载超时 ' + Math.round(this.progress) + '%';
+    } else if (this.pageLoading) {
+      page = '页面加载 ' + Math.round(this.progress) + '%';
+    } else if (this.pageOk) {
+      page = '页面已加载';
+    }
+    this.status = svc + ' · ' + page + (this.compat.length > 0 ? ' · 见顶部提示' : '');
+  }
+
+  /** 用独立 TCP 客户端请求一次 index.html，确认本地服务与 rawfile 读取真的可用（不依赖 WebView）。 */
+  private selfTest(): void {
+    try {
+      const s: socket.TCPSocket = socket.constructTCPSocketInstance();
+      let resp: string = '';
+      let done: boolean = false;
+      s.on('message', (info: socket.SocketMessageInfo) => {
+        if (done) {
+          return;
+        }
+        const bytes: Uint8Array = new Uint8Array(info.message);
+        let chunk: string = '';
+        for (let i = 0; i < bytes.length; i++) {
+          chunk += String.fromCharCode(bytes[i]);
+        }
+        resp += chunk;
+        if (resp.indexOf('200 OK') >= 0 && (resp.indexOf('wasmdroid') >= 0 || resp.length > 4096)) {
+          done = true;
+          this.serverOk = true;
+          this.updateStatus();
+          try {
+            s.close();
+          } catch (e) {
+          }
+        } else if (resp.indexOf('HTTP/1.1 4') >= 0 || resp.indexOf('HTTP/1.1 5') >= 0) {
+          done = true;
+          this.serverOk = false;
+          this.updateStatus();
+          try {
+            s.close();
+          } catch (e) {
+          }
+        }
+      });
+      s.on('error', () => {
+        if (!done) {
+          done = true;
+          this.serverOk = false;
+          this.updateStatus();
+        }
+      });
+      const addr: socket.NetAddress = { address: '127.0.0.1', port: 8497, family: 1 };
+      const connOpt: socket.TCPConnectOptions = { address: addr, timeout: 3000 };
+      s.connect(connOpt).then(() => {
+        const req: socket.TCPSendOptions = { data: 'GET /index.html HTTP/1.1\r\nHost: 127.0.0.1:8497\r\nConnection: close\r\n\r\n' };
+        return s.send(req);
+      }).catch(() => {
+        if (!done) {
+          done = true;
+          this.serverOk = false;
+          this.updateStatus();
+          try {
+            s.close();
+          } catch (e) {
+          }
+        }
+      });
+    } catch (err) {
+      this.serverOk = false;
+      this.updateStatus();
+    }
+  }
+
+  private scheduleStuck(ms: number): void {
+    if (this.pageTimer >= 0) {
+      clearTimeout(this.pageTimer);
+    }
+    this.pageTimer = setTimeout(() => {
+      if (!this.pageLoading) {
+        return;
+      }
+      if (!this.triedLocalhost) {
+        this.triedLocalhost = true;
+        this.status = '127.0.0.1 无响应，改试 localhost…';
+        this.load('http://localhost:8497/');
+        this.scheduleStuck(8000);
+      } else {
+        this.pageLoading = false;
+        this.stuck = true;
+        this.updateStatus();
+      }
+    }, ms);
+  }
+
+  private clearPageTimer(): void {
+    if (this.pageTimer >= 0) {
+      clearTimeout(this.pageTimer);
+      this.pageTimer = -1;
     }
   }
 
@@ -135,6 +253,10 @@ struct Index {
 
   /** 打开 wasmdroid 自带的 Files 面板（Add files / Get files）。 */
   private openFiles(): void {
+    if (!this.pageOk) {
+      promptAction.showToast({ message: '页面还没加载完成，请看顶部进度' });
+      return;
+    }
     const script: string = "(()=>{const b=document.getElementById('row-files');if(!b)return 'none';if(b.disabled)return 'off';b.click();return 'ok';})()";
     this.controller.runJavaScript(script).then((result: string) => {
       if (result.indexOf('ok') < 0) {
@@ -179,6 +301,7 @@ struct Index {
       } else {
         this.compat = '';
       }
+      this.updateStatus();
     }).catch(() => {
     });
   }
@@ -224,6 +347,21 @@ struct Index {
       .height(50)
       .padding({ left: 12, right: 8, top: 6, bottom: 6 })
       .backgroundColor('#0B0D12')
+
+      if (this.pageLoading || this.stuck) {
+        Progress({ value: this.progress, total: 100, type: ProgressType.Linear })
+          .width('100%')
+          .height(4)
+          .color(this.stuck ? '#F59E0B' : '#34D399')
+          .backgroundColor('#1E293B')
+      }
+      Text(this.status)
+        .fontSize(10)
+        .fontColor(this.stuck ? '#FCD34D' : '#94A3B8')
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+        .backgroundColor('#0B0D12')
+        .maxLines(2)
 
       if (this.compat.length > 0) {
         Text(this.compat)
@@ -281,6 +419,22 @@ struct Index {
             }
             return true;
           })
+          .onPageBegin(() => {
+            this.pageLoading = true;
+            this.pageOk = false;
+            this.stuck = false;
+            if (this.progress < 2) {
+              this.progress = 2;
+            }
+            this.updateStatus();
+            this.scheduleStuck(9000);
+          })
+          .onProgressChange((event) => {
+            if (this.pageLoading) {
+              this.progress = event.newProgress;
+              this.updateStatus();
+            }
+          })
           .onPageEnd(() => {
             let current: string = '';
             try {
@@ -291,6 +445,12 @@ struct Index {
             if (current.length === 0 || current === 'about:blank') {
               return;
             }
+            this.progress = 100;
+            this.pageLoading = false;
+            this.pageOk = true;
+            this.stuck = false;
+            this.clearPageTimer();
+            this.updateStatus();
             this.checkCompat();
           })
           .onErrorReceive((event) => {
@@ -298,6 +458,10 @@ struct Index {
               try {
                 if (event.request.isMainFrame()) {
                   this.compat = '页面加载失败：' + event.error.getErrorInfo() + '（' + event.error.getErrorCode() + '）';
+                  this.pageLoading = false;
+                  this.stuck = true;
+                  this.clearPageTimer();
+                  this.updateStatus();
                 }
               } catch (err) {
               }
@@ -308,6 +472,10 @@ struct Index {
               try {
                 if (event.request.isMainFrame()) {
                   this.compat = '页面返回 HTTP ' + event.response.getResponseCode() + '：' + event.request.getRequestUrl();
+                  this.pageLoading = false;
+                  this.stuck = true;
+                  this.clearPageTimer();
+                  this.updateStatus();
                 }
               } catch (err) {
               }
@@ -326,6 +494,12 @@ struct Index {
               .fontSize(15)
               .fontColor('#E2E8F0')
               .margin({ top: 14 })
+            Progress({ value: this.progress, total: 100, type: ProgressType.Linear })
+              .width('70%')
+              .height(4)
+              .color('#34D399')
+              .backgroundColor('#1E293B')
+              .margin({ top: 12 })
             Text(this.bootError ? '资源内置在安装包内；请重开应用重试' : '全部资源已内置在安装包里，无需再次下载')
               .fontSize(12)
               .fontColor('#94A3B8')
