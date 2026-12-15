@@ -1,7 +1,7 @@
 {
   "string": [
-    { "name": "module_desc", "value": "把完整 Android 17（LineageOS 24）的 WebAssembly 虚拟机装进鸿蒙应用，默认资源全部内置" },
-    { "name": "EntryAbility_desc", "value": "wasmdroid 本地离线版：Android 17 在 ArkWeb 里本地运行" },
-    { "name": "EntryAbility_label", "value": "wasmdroid 本地版" }
+    { "name": "module_desc", "value": "wasmdroid：把完整 Android 17（LineageOS 24）的 WebAssembly 虚拟机装进鸿蒙应用，默认资源全部内置" },
+    { "name": "EntryAbility_desc", "value": "wasmdroid：Android 17 在 ArkWeb 里本地运行" },
+    { "name": "EntryAbility_label", "value": "wasmdroid" }
   ]
 }
