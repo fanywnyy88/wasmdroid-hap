@@ -1,8 +1,8 @@
-# wasmdroid 本地版（HarmonyOS HAP）
+# wasmdroid（HarmonyOS HAP）
 
 把 [wasmdroid](https://github.com/Aditya1404Sal/wasmdroid) 的 Android 17（LineageOS 24）WebAssembly 虚拟机装进鸿蒙应用。默认所有大文件都打进 HAP：**首次打开不用联网下载，之后每次启动也不重复下载**；右上角保留「在线版」用于需要 Android 15/16/17、虚拟机内联网的完整功能。
 
-包名：`com.yg.wasmdroid` · 版本：`1.0.1` · 应用名：`wasmdroid 本地版`
+包名：`com.yg.wasmdroid` · 版本：`1.0.2` · 应用名：`wasmdroid 本地版`
 
 ## 已经做了什么
 
@@ -13,7 +13,8 @@
 | 本地文件服务器 | ArkTS `TCPSocketServer` 只监听 `127.0.0.1:8497`，白名单路径映射到 rawfile，支持 Range / HEAD / 206，响应带 COOP/COEP/CORP（满足 SharedArrayBuffer 的跨源隔离要求） |
 | Android UA 修正 | 解决 wasmdroid issue #3：鸿蒙触屏设备 UA 不含 Android 会被误判成 iPhone/iPad；这里注入 Android Chrome UA，同时避开 in-app browser 检测 |
 | APK 文件选择 | 接管 ArkWeb `onShowFileSelector`，用系统文件选择器选 `.apk/.xapk/.apks/.apkm` 交给页面 |
-| 离线/在线双模式 | 默认离线本地模式；顶端「在线版」加载 wasmdroid.dev，在线模式同样复用 OPFS，正常使用后不会反复下载 |
+| 离线/在线双模式 | 默认离线本地模式；顶端「在线」加载 wasmdroid.dev，在线模式同样复用 OPFS，正常使用后不会反复下载 |
+| Web 内核固定 | 启动时调用 `setActiveWebEngineVersion(ARKWEB_EVERGREEN)` 选系统最新常青内核，HarmonyOS 7 上即 M144；旧内核 M132 没有 JSPI。应用名已改为 `wasmdroid` |
 | 亮屏 | 前台运行时保持屏幕常亮，避免 Android 冷启动/恢复时熄屏 |
 | 自检提示 | 页面加载后检查 JSPI、WebGL2、crossOriginIsolated，内核不满足时在顶部给出原因 |
 | 资源精简 | 只打包 1080p 的 4/8 CPU 快照；移除 1440p 清单，页面自动隐藏 1440p 选项，避免点到缺失资源 |
@@ -43,7 +44,7 @@
 产物是未签名 HAP，推荐在自己的电脑上用 DevEco 的 `hap-sign-tool.jar` 签名（p12/cer/p7b 必须与 `com.yg.wasmdroid` 匹配），然后：
 
 ```bash
-hdc install -r wasmdroid-local-1.0.1-signed.hap
+hdc install -r wasmdroid-1.0.2-signed.hap
 ```
 
 没有现成 profile 时，在 AGC 新建包名 `com.yg.wasmdroid` 的应用，生成调试证书/profile 并登记设备 UDID。签名命令模板：
@@ -52,7 +53,7 @@ hdc install -r wasmdroid-local-1.0.1-signed.hap
 java -jar hap-sign-tool.jar sign-app -mode localSign -signAlg SHA256withECDSA \
   -keyAlias KEY_ALIAS -keystoreFile APP.p12 -keyPwd KEY_PWD -keystorePwd STORE_PWD \
   -appCertFile APP.cer -profileFile APP.p7b \
-  -inFile wasmdroid-local-1.0.1-unsigned.hap -outFile wasmdroid-local-1.0.1-signed.hap
+  -inFile wasmdroid-1.0.2-unsigned.hap -outFile wasmdroid-1.0.2-signed.hap
 ```
 
 ## 目录
@@ -76,7 +77,7 @@ GitHub Actions（仓库需开启 Actions，public 仓库不消耗私有分钟数
 
 1. 新建 Release tag（默认 `v1.0.0`）。
 2. Actions → `wasmdroid-hap` → Run workflow。
-3. 输入 `bundle=1`（或 `0` 只检查代码能编译），运行约 10–30 分钟，产物在 Release 的 `wasmdroid-local-1.0.1-unsigned.hap`（大包 1.5GB 级，首次上传耗时较长）。
+3. 输入 `bundle=1`（或 `0` 只检查代码能编译），运行约 10–30 分钟，产物在 Release 的 `wasmdroid-1.0.2-unsigned.hap`（大包 1.5GB 级，首次上传耗时较长）。
 
 本机 DevEco/hvigor 环境：
 
