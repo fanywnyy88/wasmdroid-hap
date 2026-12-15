@@ -37,6 +37,7 @@ struct Index {
   @State status: string = '准备本地服务…';
   private pageTimer: number = -1;
   private triedLocalhost: boolean = false;
+  private autoStarted: boolean = false;
 
   aboutToAppear(): void {
     this.setupDownloads();
@@ -270,6 +271,24 @@ struct Index {
     });
   }
 
+  /** 本地页加载完成后自动点 wasmdroid 的开始按钮，直接进入虚拟手机。 */
+  private autoStartPhone(): void {
+    if (this.autoStarted || !this.pageOk) {
+      return;
+    }
+    this.autoStarted = true;
+    const script: string = "(()=>{for(const id of ['start','continue-saved','start-new','start-latest']){const b=document.getElementById(id);if(b&&!b.disabled){b.click();return id;}}return 'none';})()";
+    this.controller.runJavaScript(script).then((result: string) => {
+      if (result.indexOf('none') >= 0) {
+        this.autoStarted = false;
+      } else {
+        this.status = '页面已加载 · 正在进入 Android';
+      }
+    }).catch(() => {
+      this.autoStarted = false;
+    });
+  }
+
   /** 出错时显示设备 API 版本 + 当前 ArkWeb 内核枚举，便于真机定位。 */
   private engineTag(): string {
     let api: string = '?';
@@ -300,6 +319,9 @@ struct Index {
         this.compat = '本地页没有跨源隔离（crossOriginIsolated，' + this.engineTag() + '），请点「刷新」重试';
       } else {
         this.compat = '';
+        setTimeout(() => {
+          this.autoStartPhone();
+        }, 1200);
       }
       this.updateStatus();
     }).catch(() => {
