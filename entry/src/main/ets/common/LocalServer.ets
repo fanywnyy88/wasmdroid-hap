@@ -254,11 +254,28 @@ export class LocalServer {
     if (path === '/files/lineage/v6/1080/light/data.kwsparse.gz') {
       return 'files/set-1080-4cpus-data.kwsparse.gz';
     }
+    // 页面会把 manifest 同目录下的 home.kwsnap.gz / data.kwsparse.gz 当作相对 URL 请求，
+    // 也就是 /lineage/v6/1080/light/...（不是 /files/lineage/...）。两套路径都要映射。
+    if (path === '/lineage/v6/1080/light/home.kwsnap.gz') {
+      return 'files/set-1080-4cpus-home.kwsnap.gz';
+    }
+    if (path === '/lineage/v6/1080/light/data.kwsparse.gz') {
+      return 'files/set-1080-4cpus-data.kwsparse.gz';
+    }
+    if (path === '/lineage/v6/1080/light-8/home.kwsnap.gz') {
+      return 'files/set-1080-8cpus-home.kwsnap.gz';
+    }
+    if (path === '/lineage/v6/1080/light-8/data.kwsparse.gz') {
+      return 'files/set-1080-8cpus-data.kwsparse.gz';
+    }
     if (path === '/files/lineage/v6/1080/light-8/home.kwsnap.gz') {
       return 'files/set-1080-8cpus-home.kwsnap.gz';
     }
     if (path === '/files/lineage/v6/1080/light-8/data.kwsparse.gz') {
       return 'files/set-1080-8cpus-data.kwsparse.gz';
+    }
+    if (path === '/favicon.ico') {
+      return '';
     }
     return '';
   }
