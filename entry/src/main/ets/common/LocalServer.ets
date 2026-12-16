@@ -238,6 +238,18 @@ export class LocalServer {
     if (path === '/licenses.md' || path === '/relay.sh' || path === '/relay.ps1') {
       return 'web' + path;
     }
+    // 先匹配快照/数据盘：页面会从 /lineage/... 或 /files/lineage/... 下请求这两个文件，
+    // 如果放在 /lineage/ 静态分支后面就永远走不到。
+    if (path.endsWith('/home.kwsnap.gz') || path.endsWith('/data.kwsparse.gz')) {
+      if (path.indexOf('/1440/') >= 0) {
+        return '';
+      }
+      const is8: boolean = path.indexOf('light-8') >= 0;
+      if (path.endsWith('/home.kwsnap.gz')) {
+        return is8 ? 'files/set-1080-8cpus-home.kwsnap.gz' : 'files/set-1080-4cpus-home.kwsnap.gz';
+      }
+      return is8 ? 'files/set-1080-8cpus-data.kwsparse.gz' : 'files/set-1080-4cpus-data.kwsparse.gz';
+    }
     if (path.startsWith('/assets/') || path.startsWith('/_android/') || path.startsWith('/lineage/')) {
       if (path.indexOf('..') >= 0) {
         return '';
