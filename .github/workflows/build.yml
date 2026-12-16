@@ -10,7 +10,7 @@ on:
       tag:
         description: "Release tag"
         required: false
-        default: "v1.0.5"
+        default: "v1.0.6"
 
 permissions:
   contents: write
@@ -112,7 +112,7 @@ jobs:
           find entry/build -name '*.hap' -type f -print -exec cp -v {} out/ \;
           HAP=$(find out -maxdepth 1 -name '*.hap' | head -1)
           test -n "$HAP"
-          cp "$HAP" out/wasmdroid-1.0.5-unsigned.hap
+          cp "$HAP" out/wasmdroid-1.0.6-unsigned.hap
           rm -f "$HAP"
           ls -lh out
           sha256sum out/*.hap | tee out/SHA256SUMS.txt
@@ -121,8 +121,8 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || 'v1.0.5' }}
-          name: wasmdroid ${{ github.event.inputs.tag || 'v1.0.5' }}
+          tag_name: ${{ github.event.inputs.tag || 'v1.0.6' }}
+          name: wasmdroid ${{ github.event.inputs.tag || 'v1.0.6' }}
           files: |
             out/*.hap
             out/SHA256SUMS.txt
@@ -136,3 +136,4 @@ jobs:
             - 加入 GPU capset 检查放行补丁，尝试让 ArkWeb 的 WebGL2 直接启动 Android 17 渲染器
             - 顶部原生进度条 + 状态行（本地服务自检 / 页面加载百分比 / 超时重试 localhost）
             - 本地服务补上 /_android/ 路由（kernel wasm 404 修复）；页面加载完自动点 Start 进入模拟器
+            - 本地服务补齐 /lineage/v6/1080/light(-8)/{home.kwsnap.gz,data.kwsparse.gz} 到内置快照的映射（data 404 修复）
